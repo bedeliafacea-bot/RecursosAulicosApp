@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
-import { CalendarDays, Download, Printer, Trash2 } from 'lucide-react';
+import { ArrowRight, CalendarDays, Download, Printer, Trash2 } from 'lucide-react';
 import { analizarTextoPegado } from '@/lib/mercado-manual';
 import type { FilaPegada } from '@/lib/mercado-manual';
 
@@ -16,6 +16,7 @@ interface RegistroMercado {
 }
 
 const STORAGE_PREFIX = 'recursos-aulicos:mercado-manual:v1:';
+const CAJA_IMPORT_PREFIX = 'recursos-aulicos:mercado-manual:caja-pending:v1:';
 
 function fechaLocalActual() {
   const hoy = new Date();
@@ -72,7 +73,7 @@ function agruparPorFecha(registros: RegistroMercado[]) {
 }
 
 export default function MercadoManualPage() {
-  const { user } = useAuth();
+  const { user, rol } = useAuth();
   const storageKey = user?.id ? `${STORAGE_PREFIX}${user.id}` : null;
   const [registros, setRegistros] = useState<RegistroMercado[]>([]);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
@@ -162,6 +163,7 @@ export default function MercadoManualPage() {
     registrosFormulario.length > 0 &&
     registrosFormulario.every((registro) => registrosSeleccionadosIds.has(registro.id));
   const totalFormulario = registrosFormulario.reduce((total, registro) => total + registro.monto, 0);
+  const puedePasarACaja = rol === 'admin' || rol === 'secretario';
 
   const textoPeriodoFormulario = !fechaDesdeFormulario || !fechaHastaFormulario
     ? ''
@@ -212,6 +214,23 @@ export default function MercadoManualPage() {
       }
       return nuevos;
     });
+  }
+
+  function pasarSeleccionACaja() {
+    if (!user?.id || !cargado || !puedePasarACaja || registrosSeleccionados.length === 0) return;
+
+    try {
+      const importes = registrosSeleccionados.map(({ fecha, monto }) => ({ fecha, monto }));
+      window.localStorage.setItem(
+        `${CAJA_IMPORT_PREFIX}${user.id}`,
+        JSON.stringify(importes)
+      );
+    } catch (error) {
+      setStorageError(`No se pudo preparar el envío a Caja. ${mensajeError(error)}`);
+      return;
+    }
+
+    window.location.assign('/facturacion');
   }
 
   function prepararPegado() {
@@ -307,10 +326,21 @@ export default function MercadoManualPage() {
           </div>
           <h1 className="text-3xl font-black tracking-tight text-uap-azul">Actividad de Mercado Pago</h1>
           <p className="mt-2 max-w-2xl text-sm text-uap-gris">
-            Pegá la actividad de Mercado Pago para ordenar las operaciones. Este registro es independiente de Caja y no modifica Mercado Pago.
+            Pegá la actividad de Mercado Pago para ordenar las operaciones. Podés pasar a Caja los importes de las operaciones seleccionadas; esto no modifica Mercado Pago.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {puedePasarACaja && (
+            <button
+              type="button"
+              onClick={pasarSeleccionACaja}
+              disabled={!cargado || registrosSeleccionados.length === 0}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              Pasar selección a Caja ({registrosSeleccionados.length})
+            </button>
+          )}
           <button
             type="button"
             onClick={() => window.print()}
