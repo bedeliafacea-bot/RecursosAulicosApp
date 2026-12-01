@@ -36,8 +36,26 @@ import {
 const formatearNumeroRecibo = (numero: string | number) =>
   String(numero).padStart(6, '0');
 
+const CAJA_IMPORT_PREFIX = 'recursos-aulicos:mercado-manual:caja-pending:v1:';
+
+interface ImporteMercadoCaja {
+  fecha: string;
+  monto: number;
+}
+
+function esImporteMercadoCaja(valor: unknown): valor is ImporteMercadoCaja {
+  if (!valor || typeof valor !== 'object') return false;
+  const importe = valor as Record<string, unknown>;
+  return (
+    typeof importe.fecha === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(importe.fecha) &&
+    typeof importe.monto === 'number' &&
+    Number.isFinite(importe.monto)
+  );
+}
+
 export default function FacturacionPage() {
-  const { rol, perfil } = useAuth();
+  const { rol, perfil, user } = useAuth();
   const fechaHoy = fechaHoyAR();
   const fechaCierre = fechaHoy.split('-').reverse().join('/');
 
@@ -53,6 +71,10 @@ export default function FacturacionPage() {
   const [mercadoPagoList, setMercadoPagoList] = useState<MercadoPagoItem[]>([]);
   const [mpFecha, setMpFecha] = useState(fechaHoy);
   const [mpMonto, setMpMonto] = useState<number | ''>('');
+  const [avisoImportacionMP, setAvisoImportacionMP] = useState<{
+    tipo: 'ok' | 'error';
+    texto: string;
+  } | null>(null);
 
   // 3. TRANSFERENCIAS GALICIA
   const [transferenciasList, setTransferenciasList] = useState<TransferenciaItem[]>([]);
@@ -66,6 +88,38 @@ export default function FacturacionPage() {
   const [modalHistorialOpen, setModalHistorialOpen] = useState(false);
   const [historialCierres, setHistorialCierres] = useState<CierreCaja[]>([]);
   const [cargandoHistorial, setCargandoHistorial] = useState(false);
+
+  useEffect(() => {
+    if (!user?.id || !rol || rol === 'alumno') return;
+
+    const clave = `${CAJA_IMPORT_PREFIX}${user.id}`;
+    try {
+      const guardado = window.localStorage.getItem(clave);
+      if (!guardado) return;
+
+      const datos: unknown = JSON.parse(guardado);
+      if (!Array.isArray(datos) || !datos.every(esImporteMercadoCaja)) {
+        throw new Error('Los importes recibidos no tienen el formato esperado.');
+      }
+
+      window.localStorage.removeItem(clave);
+      const importes = datos.map((importe, index) => ({
+        ...importe,
+        id: `${Date.now()}-${index}-${Math.random().toString(36).slice(2)}`,
+      }));
+      setMercadoPagoList((actuales) => [...actuales, ...importes]);
+      setAvisoImportacionMP({
+        tipo: 'ok',
+        texto: `Se pasaron ${importes.length} operación(es) seleccionada(s) a Mercado Pago.`,
+      });
+    } catch (error) {
+      const detalle = error instanceof Error ? error.message : 'Error desconocido.';
+      setAvisoImportacionMP({
+        tipo: 'error',
+        texto: `No se pudo cargar la selección de Mercado Pago. ${detalle}`,
+      });
+    }
+  }, [user?.id, rol]);
 
   // Referencias para navegación rápida por Enter
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -587,6 +641,19 @@ export default function FacturacionPage() {
               + Agregar MP
             </button>
           </form>
+
+          {avisoImportacionMP && (
+            <p
+              role={avisoImportacionMP.tipo === 'error' ? 'alert' : 'status'}
+              className={`mb-3 rounded-lg border px-3 py-2 text-xs font-semibold ${
+                avisoImportacionMP.tipo === 'error'
+                  ? 'border-red-200 bg-red-50 text-red-800'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              }`}
+            >
+              {avisoImportacionMP.texto}
+            </p>
+          )}
 
           <div className="overflow-y-auto space-y-1.5 flex-1 pr-1">
             {mercadoPagoList
