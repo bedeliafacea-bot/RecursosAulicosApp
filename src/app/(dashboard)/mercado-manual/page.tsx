@@ -204,6 +204,20 @@ export default function MercadoManualPage() {
     });
   }
 
+  function alternarSeleccionDelDia(filas: RegistroMercado[]) {
+    const todosSeleccionados = filas.every((registro) =>
+      registrosSeleccionadosIds.has(registro.id)
+    );
+    setRegistrosSeleccionadosIds((actuales) => {
+      const nuevos = new Set(actuales);
+      filas.forEach((registro) => {
+        if (todosSeleccionados) nuevos.delete(registro.id);
+        else nuevos.add(registro.id);
+      });
+      return nuevos;
+    });
+  }
+
   function alternarSeleccionDelRango() {
     setRegistrosSeleccionadosIds((actuales) => {
       const nuevos = new Set(actuales);
@@ -543,47 +557,68 @@ export default function MercadoManualPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {registrosFormularioPorDia.flatMap(([fechaGrupo, filas]) => [
-                  <tr key={`fecha-${fechaGrupo}`} className="bg-blue-50">
-                    <th colSpan={4} scope="rowgroup" className="px-4 py-2 text-xs font-extrabold uppercase text-uap-azul">
-                      {formatoFechaCorta(fechaGrupo)}
-                    </th>
-                  </tr>,
-                  ...filas.map((registro) => (
-                    <tr key={registro.id} className="text-slate-700">
-                      <td className="whitespace-nowrap px-4 py-3 font-semibold">
-                        <div className="flex items-center gap-2">
+                {registrosFormularioPorDia.flatMap(([fechaGrupo, filas]) => {
+                  const seleccionadasDelDia = filas.filter((registro) =>
+                    registrosSeleccionadosIds.has(registro.id)
+                  ).length;
+                  const todasSeleccionadas = seleccionadasDelDia === filas.length;
+                  const algunasSeleccionadas =
+                    seleccionadasDelDia > 0 && !todasSeleccionadas;
+
+                  return [
+                    <tr key={`fecha-${fechaGrupo}`} className="bg-blue-50">
+                      <th colSpan={4} scope="rowgroup" className="px-4 py-2 text-xs font-extrabold uppercase text-uap-azul">
+                        <label className="inline-flex cursor-pointer items-center gap-2">
                           <input
                             type="checkbox"
-                            checked={registrosSeleccionadosIds.has(registro.id)}
-                            onChange={() => alternarSeleccion(registro.id)}
-                            aria-label={`Seleccionar operación ${registro.operacion}`}
+                            checked={todasSeleccionadas}
+                            ref={(elemento) => {
+                              if (elemento) elemento.indeterminate = algunasSeleccionadas;
+                            }}
+                            onChange={() => alternarSeleccionDelDia(filas)}
+                            aria-label={`Seleccionar todas las operaciones del ${formatoFechaCorta(fechaGrupo)}`}
                             className="h-4 w-4 rounded border-slate-300 text-uap-azul focus:ring-uap-azul"
                           />
-                          {registro.hora}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span>{registro.operacion}</span>
-                          <button
-                            type="button"
-                            onClick={() => borrarRegistro(registro.id)}
-                            aria-label={`Borrar operación ${registro.operacion}`}
-                            className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-sans text-xs font-bold text-red-600 transition hover:bg-red-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            Borrar
-                          </button>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">{registro.estado}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-bold">
-                        {registro.monto.toLocaleString('es-AR', { style: 'currency', currency: 'ARS' })}
-                      </td>
-                    </tr>
-                  )),
-                ])}
+                          {formatoFechaCorta(fechaGrupo)}
+                        </label>
+                      </th>
+                    </tr>,
+                    ...filas.map((registro) => (
+                      <tr key={registro.id} className="text-slate-700">
+                        <td className="whitespace-nowrap px-4 py-3 font-semibold">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              checked={registrosSeleccionadosIds.has(registro.id)}
+                              onChange={() => alternarSeleccion(registro.id)}
+                              aria-label={`Seleccionar operación ${registro.operacion}`}
+                              className="h-4 w-4 rounded border-slate-300 text-uap-azul focus:ring-uap-azul"
+                            />
+                            {registro.hora}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span>{registro.operacion}</span>
+                            <button
+                              type="button"
+                              onClick={() => borrarRegistro(registro.id)}
+                              aria-label={`Borrar operación ${registro.operacion}`}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-sans text-xs font-bold text-red-600 transition hover:bg-red-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              Borrar
+                            </button>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">{registro.estado}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-bold">
+                          {registro.monto.toLocaleString('es-AR', { style: 'currency', currency: 'ARS' })}
+                        </td>
+                      </tr>
+                    )),
+                  ];
+                })}
                 {registrosFormulario.length === 0 && (
                   <tr>
                     <td colSpan={4} className="px-4 py-10 text-center text-sm text-uap-gris">
