@@ -5,6 +5,7 @@ import { useAuth } from '@/context/AuthContext';
 import { ArrowRight, CalendarDays, Download, Printer, Trash2 } from 'lucide-react';
 import { analizarTextoPegado } from '@/lib/mercado-manual';
 import type { FilaPegada } from '@/lib/mercado-manual';
+import { createClient } from '@/lib/supabase/client';
 
 interface RegistroMercado {
   id: string;
@@ -16,6 +17,7 @@ interface RegistroMercado {
 }
 
 const STORAGE_PREFIX = 'recursos-aulicos:mercado-manual:v1:';
+const MIGRATED_PREFIX = 'recursos-aulicos:mercado-manual:shared:v1:';
 const CAJA_IMPORT_PREFIX = 'recursos-aulicos:mercado-manual:caja-pending:v1:';
 
 function fechaLocalActual() {
@@ -75,9 +77,11 @@ function agruparPorFecha(registros: RegistroMercado[]) {
 export default function MercadoManualPage() {
   const { user, rol } = useAuth();
   const storageKey = user?.id ? `${STORAGE_PREFIX}${user.id}` : null;
+  const puedeVerDatosCompartidos = rol === 'admin' || rol === 'secretario';
   const [registros, setRegistros] = useState<RegistroMercado[]>([]);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [storageError, setStorageError] = useState('');
+  const [guardando, setGuardando] = useState(false);
   const [fecha, setFecha] = useState('');
   const [fechaDesdeFormulario, setFechaDesdeFormulario] = useState('');
   const [fechaHastaFormulario, setFechaHastaFormulario] = useState('');
@@ -104,19 +108,70 @@ export default function MercadoManualPage() {
       setStorageError('Necesitás iniciar sesión para usar este registro.');
       return;
     }
+    if (!rol) return;
 
-    try {
-      const guardado = window.localStorage.getItem(storageKey);
-      const datos: unknown = guardado ? JSON.parse(guardado) : [];
-      if (!Array.isArray(datos) || !datos.every(esRegistroMercado)) {
-        throw new Error('Los datos guardados no tienen el formato esperado.');
+    let cancelado = false;
+    const cargarRegistros = async () => {
+      try {
+        if (puedeVerDatosCompartidos) {
+          const claveMigracion = `${MIGRATED_PREFIX}${user?.id}`;
+          if (!window.localStorage.getItem(claveMigracion)) {
+            const guardado = window.localStorage.getItem(storageKey);
+            const datos: unknown = guardado ? JSON.parse(guardado) : [];
+            if (!Array.isArray(datos) || !datos.every(esRegistroMercado)) {
+              throw new Error('Los datos guardados no tienen el formato esperado.');
+            }
+
+            if (datos.length > 0) {
+              const { error } = await createClient()
+                .from('mercado_manual')
+                .upsert(datos, {
+                  onConflict: 'fecha,hora,operacion',
+                  ignoreDuplicates: true,
+                });
+              if (error) throw new Error(error.message);
+            }
+            window.localStorage.setItem(claveMigracion, 'true');
+          }
+
+          const { data, error } = await createClient()
+            .from('mercado_manual')
+            .select('id, fecha, hora, operacion, estado, monto')
+            .order('fecha', { ascending: true })
+            .order('hora', { ascending: true });
+          if (error) throw new Error(error.message);
+
+          const datos = (data || []).map((registro) => ({
+            ...registro,
+            monto: Number(registro.monto),
+          }));
+          if (!datos.every(esRegistroMercado)) {
+            throw new Error('Los datos compartidos no tienen el formato esperado.');
+          }
+          if (!cancelado) setRegistros(datos);
+        } else {
+          const guardado = window.localStorage.getItem(storageKey);
+          const datos: unknown = guardado ? JSON.parse(guardado) : [];
+          if (!Array.isArray(datos) || !datos.every(esRegistroMercado)) {
+            throw new Error('Los datos guardados no tienen el formato esperado.');
+          }
+          if (!cancelado) setRegistros(datos);
+        }
+
+        if (!cancelado) setLoadedKey(storageKey);
+      } catch (error) {
+        if (!cancelado) {
+          const origen = puedeVerDatosCompartidos ? 'la base de datos' : 'este navegador';
+          setStorageError(`No se pudieron cargar los datos de ${origen}. ${mensajeError(error)}`);
+        }
       }
-      setRegistros(datos);
-      setLoadedKey(storageKey);
-    } catch (error) {
-      setStorageError(`No se pudieron cargar los datos de este navegador. ${mensajeError(error)}`);
-    }
-  }, [storageKey]);
+    };
+
+    void cargarRegistros();
+    return () => {
+      cancelado = true;
+    };
+  }, [storageKey, rol, puedeVerDatosCompartidos, user?.id]);
 
   const cargado = storageKey !== null && loadedKey === storageKey;
   const registrosDelDia = useMemo(
@@ -171,23 +226,62 @@ export default function MercadoManualPage() {
       ? formatoFecha(fechaDesdeFormulario)
       : `${formatoFecha(fechaDesdeFormulario)} al ${formatoFecha(fechaHastaFormulario)}`;
 
-  function guardarRegistros(nuevosRegistros: RegistroMercado[]) {
+  async function guardarRegistros(nuevosRegistros: RegistroMercado[]) {
     if (!storageKey || !cargado) return false;
+    setGuardando(true);
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify(nuevosRegistros));
-      setRegistros(nuevosRegistros);
+      if (puedeVerDatosCompartidos) {
+        const idsActuales = new Set(registros.map((registro) => registro.id));
+        const idsNuevos = new Set(nuevosRegistros.map((registro) => registro.id));
+        const eliminados = [...idsActuales].filter((id) => !idsNuevos.has(id));
+        const agregados = nuevosRegistros.filter((registro) => !idsActuales.has(registro.id));
+        const supabase = createClient();
+
+        if (eliminados.length > 0) {
+          const { error } = await supabase.from('mercado_manual').delete().in('id', eliminados);
+          if (error) throw new Error(error.message);
+        }
+        if (agregados.length > 0) {
+          const { error } = await supabase.from('mercado_manual').upsert(agregados, {
+            onConflict: 'fecha,hora,operacion',
+            ignoreDuplicates: true,
+          });
+          if (error) throw new Error(error.message);
+        }
+
+        const { data, error } = await supabase
+          .from('mercado_manual')
+          .select('id, fecha, hora, operacion, estado, monto')
+          .order('fecha', { ascending: true })
+          .order('hora', { ascending: true });
+        if (error) throw new Error(error.message);
+        const datos = (data || []).map((registro) => ({
+          ...registro,
+          monto: Number(registro.monto),
+        }));
+        if (!datos.every(esRegistroMercado)) {
+          throw new Error('Los datos compartidos no tienen el formato esperado.');
+        }
+        setRegistros(datos);
+      } else {
+        window.localStorage.setItem(storageKey, JSON.stringify(nuevosRegistros));
+        setRegistros(nuevosRegistros);
+      }
       setStorageError('');
       return true;
     } catch (error) {
-      setStorageError(`No se pudieron guardar los cambios en este navegador. ${mensajeError(error)}`);
+      const destino = puedeVerDatosCompartidos ? 'la base de datos' : 'este navegador';
+      setStorageError(`No se pudieron guardar los cambios en ${destino}. ${mensajeError(error)}`);
       return false;
+    } finally {
+      setGuardando(false);
     }
   }
 
-  function borrarRegistro(id: string) {
+  async function borrarRegistro(id: string) {
     const registro = registros.find((item) => item.id === id);
     if (!registro || !window.confirm(`¿Borrar la operación ${registro.operacion}?`)) return;
-    if (!guardarRegistros(registros.filter((item) => item.id !== id))) return;
+    if (!(await guardarRegistros(registros.filter((item) => item.id !== id)))) return;
     setRegistrosSeleccionadosIds((actuales) => {
       const nuevos = new Set(actuales);
       nuevos.delete(id);
@@ -271,7 +365,7 @@ export default function MercadoManualPage() {
     setFilasOmitidas(resultado.omitidas);
   }
 
-  function importarPegado() {
+  async function importarPegado() {
     const existentes = new Set(
       registros.map((registro) => `${registro.fecha}|${registro.hora}|${registro.operacion}`)
     );
@@ -296,7 +390,7 @@ export default function MercadoManualPage() {
       return;
     }
 
-    if (!guardarRegistros([...registros, ...nuevasFilas])) return;
+    if (!(await guardarRegistros([...registros, ...nuevasFilas]))) return;
     const fechasImportadas = nuevasFilas
       .map((fila) => fila.fecha)
       .sort((a, b) => a.localeCompare(b));
@@ -481,10 +575,11 @@ export default function MercadoManualPage() {
             {filasPegadas.length > 0 && (
               <button
                 type="button"
-                onClick={importarPegado}
+                onClick={() => void importarPegado()}
+                disabled={guardando}
                 className="min-h-10 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-emerald-700"
               >
-                Guardar {filasPegadas.length} operación(es)
+                {guardando ? 'Guardando...' : `Guardar ${filasPegadas.length} operación(es)`}
               </button>
             )}
           </div>
@@ -542,7 +637,7 @@ export default function MercadoManualPage() {
         )}
 
         {!cargado && !storageError && (
-          <p className="mt-4 text-sm text-uap-gris">Cargando tus registros locales...</p>
+          <p className="mt-4 text-sm text-uap-gris">Cargando registros...</p>
         )}
 
         {cargado && (
@@ -602,9 +697,10 @@ export default function MercadoManualPage() {
                             <span>{registro.operacion}</span>
                             <button
                               type="button"
-                              onClick={() => borrarRegistro(registro.id)}
+                              onClick={() => void borrarRegistro(registro.id)}
+                              disabled={guardando}
                               aria-label={`Borrar operación ${registro.operacion}`}
-                              className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-sans text-xs font-bold text-red-600 transition hover:bg-red-50"
+                              className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 font-sans text-xs font-bold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                               Borrar
@@ -631,7 +727,9 @@ export default function MercadoManualPage() {
           </div>
         )}
         <p className="mt-4 text-xs leading-relaxed text-uap-gris">
-          Los datos se guardan en este navegador y en tu perfil; no se comparten ni se sincronizan con otros dispositivos. Descargá el CSV para conservar una copia.
+          {puedeVerDatosCompartidos
+            ? 'Los registros de administración y secretaría se comparten entre ambas cuentas. Descargá el CSV para conservar una copia.'
+            : 'Tus registros se guardan en este navegador y no se sincronizan con otros dispositivos. Descargá el CSV para conservar una copia.'}
         </p>
       </section>
     </div>

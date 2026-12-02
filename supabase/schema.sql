@@ -328,6 +328,23 @@ CREATE TABLE IF NOT EXISTS public.cierres_caja (
 CREATE INDEX IF NOT EXISTS idx_cierres_caja_fecha ON public.cierres_caja(fecha);
 
 -- ==============================================================================
+-- 13.1 REGISTRO COMPARTIDO DE MERCADO MANUAL
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS public.mercado_manual (
+    id TEXT PRIMARY KEY,
+    fecha DATE NOT NULL,
+    hora TEXT NOT NULL,
+    operacion TEXT NOT NULL,
+    estado TEXT NOT NULL,
+    monto NUMERIC(12,2) NOT NULL,
+    creado_en TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    CONSTRAINT mercado_manual_operacion_unica UNIQUE (fecha, hora, operacion)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mercado_manual_fecha_hora
+    ON public.mercado_manual (fecha, hora);
+
+-- ==============================================================================
 -- 14. TABLA DE AULAS DEL PLANO SECUNDARIO (REALTIME)
 -- ==============================================================================
 CREATE TABLE IF NOT EXISTS public.aulas_plano_secu (
@@ -545,6 +562,7 @@ ALTER TABLE public.recursos ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reservas_matriz ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.reservas_especiales ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.cierres_caja ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mercado_manual ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.aulas_plano_secu ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.estado_app ENABLE ROW LEVEL SECURITY;
 
@@ -818,6 +836,14 @@ CREATE POLICY "Admin y Secretario gestionan cierres de caja"
     TO authenticated
     USING (public.current_user_role() IN ('admin', 'secretario'))
     WITH CHECK (public.current_user_role() IN ('admin', 'secretario'));
+
+CREATE POLICY "Admin y Secretario gestionan mercado manual"
+    ON public.mercado_manual FOR ALL
+    TO authenticated
+    USING (public.current_user_role() IN ('admin', 'secretario'))
+    WITH CHECK (public.current_user_role() IN ('admin', 'secretario'));
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.mercado_manual TO authenticated;
 
 -- POLÍTICAS: plano secundario y estado app (Acceso abierto a lectura y toggle)
 CREATE POLICY "Lectura de aulas plano secundario"
