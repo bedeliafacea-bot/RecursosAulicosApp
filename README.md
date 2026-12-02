@@ -115,6 +115,16 @@ de Supabase. Los usuarios autenticados pueden consultar los catálogos; solo adm
 y secretaría pueden gestionarlos. La migración crea las tablas vacías: el prototipo de
 distribución todavía no carga ni guarda datos en estos catálogos.
 
+### Registro compartido de Mercado Manual
+
+El registro de Mercado Manual se comparte entre las cuentas de administración y secretaría;
+los alumnos conservan sus datos locales. Aplicar una sola vez
+`supabase/migrations/20261202_mercado_manual_shared.sql` en el SQL Editor de Supabase.
+Al abrir el módulo, cada cuenta de administración o secretaría migra automáticamente sus
+registros locales existentes a Supabase. Para que las cargas anteriores del administrador
+queden visibles para secretaría, iniciar sesión como administrador en el navegador donde
+están esos datos y abrir Mercado Manual una vez; luego secretaría podrá verlos desde su cuenta.
+
 3. Levantar el servidor de desarrollo:
    ```bash
    npm run dev
