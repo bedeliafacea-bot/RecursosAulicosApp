@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import Link from 'next/link';
 import {
   ArrowUpRight,
   ArrowRight,
@@ -198,6 +199,16 @@ export default function BedeliaVirtualPage() {
             </h2>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
+            <Link
+              href="/bedelia-virtual/mesas-examenes"
+              className="group flex min-h-14 items-center gap-3 rounded-xl border border-uap-azul bg-uap-azul px-4 py-3 text-white shadow-md shadow-uap-azul/15 transition-all hover:-translate-y-0.5 hover:bg-uap-azul-oscuro hover:shadow-lg"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/15">
+                <FileSpreadsheet className="h-[18px] w-[18px]" aria-hidden="true" />
+              </span>
+              <span className="min-w-0 flex-1 text-sm font-bold leading-snug">Asignar aulas · Mesas de examen</span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-white/70 transition-transform group-hover:translate-x-1" aria-hidden="true" />
+            </Link>
             <Acceso
               href="https://uapeduar-my.sharepoint.com/:x:/g/personal/micaela_melo_uap_edu_ar/IQCf-bDRJCR7Q4cMnQrMcvntAbX10p7stMpSk7yRcjaIx-E?e=cg116p"
               icon={FileSpreadsheet}
