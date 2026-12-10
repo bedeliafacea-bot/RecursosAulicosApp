@@ -155,3 +155,33 @@ Los usuarios con rol alumno también pueden crear reservas en la matriz semanal 
 especiales. Solo administración y secretaría pueden modificar reservas existentes, cambiar
 estados o registrar entregas/devoluciones. Para habilitar estos permisos, aplica
 `supabase/migrations/20261026_student_reservation_permissions.sql` en el SQL Editor de Supabase.
+
+### Aulas para mesas de examen
+
+En **Bedelia Virtual → Asignar aulas · Mesas de examen**, administración y secretaría pueden
+conectar una cuenta institucional de Microsoft, pegar el enlace del Excel del período y
+revisar las asignaciones por día. Las mesas del mismo día que comparten docente titular o
+adjunto se agrupan en una sola aula. La cantidad de alumnos se ingresa manualmente; se
+consideran dos horas desde cada inicio para validar capacidad y disponibilidad. Solo se
+escriben las celdas vacías de la columna `AULA`; los datos de alumnos no se guardan en el
+archivo ni en Supabase. Los espacios sin capacidad informada no se sugieren.
+
+Para habilitar la integración, registrar una aplicación confidencial en Microsoft Entra ID,
+agregar las URI de redirección `{origen-de-la-app}/api/microsoft/callback` para desarrollo y
+producción, y configurar permisos delegados de Microsoft Graph `Files.ReadWrite.All` y
+`User.Read` (con consentimiento administrativo si lo requiere la organización). Guardar
+estos valores únicamente en `.env.local`/el almacén de secretos del despliegue:
+
+```env
+MICROSOFT_TENANT_ID=organizations
+MICROSOFT_CLIENT_ID=
+MICROSOFT_CLIENT_SECRET=
+MICROSOFT_REDIRECT_URI=http://localhost:3000/api/microsoft/callback
+MICROSOFT_TOKEN_ENCRYPTION_KEY=
+```
+
+`MICROSOFT_TOKEN_ENCRYPTION_KEY` debe contener una clave Base64 de 32 bytes; se puede generar
+localmente con `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
+No subir credenciales ni claves al repositorio. La cuenta conectada debe tener permiso de
+edición sobre el libro compartido. La aplicación vuelve a comprobar que las filas sigan
+iguales y que las celdas `AULA` continúen vacías antes de escribir.
