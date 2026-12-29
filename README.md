@@ -137,6 +137,12 @@ están esos datos y abrir Mercado Manual una vez; luego secretaría podrá verlo
    - `npm run migrate:fotocopias -- --dry-run`: Valida las fotocopias localmente sin conectarse ni escribir en Supabase.
    - `npx tsx scripts/set-user-password.ts <usuario> <clave>`: Cambia la clave de un usuario.
 
+### Pantalla estática para televisores
+
+Abrir `{origen-de-la-app}/pantalla-bedelia` en el navegador del televisor para mostrar
+el logo institucional a pantalla completa, sin iniciar sesión ni controles de navegación.
+La imagen se carga desde Cloudinary y necesita conexión a internet.
+
 ### Fotos de alumnos
 
 Aplica una vez `supabase/migrations/20261026_student_photos.sql` en el SQL Editor de Supabase.
